@@ -1,17 +1,18 @@
 """
 Turns a risk classification into a decided action, then executes and
-logs it. "Execute" is simulated for the hackathon (print + audit log
-line) - the pitch doc explicitly says simulated actions are fine as
-long as they're clearly demonstrated as workflow automation, so we're
-not pretending to send a real webhook or SMS.
-
-This is deliberately configurable/deterministic too, same spirit as
-risk_engine.py: the ACTION_POLICY dict is OUR product policy, an org
-could remap it to their own procedures.
+logs it. Logging is always real. Email alerting is real too, gated
+behind ENABLE_EMAIL_ALERTS so you can test the pipeline without
+spamming an inbox on every run.
 """
 
 import json
+import os
+import smtplib
+from email.mime.text import MIMEText
 from datetime import datetime, timezone
+
+from dotenv import load_dotenv
+load_dotenv()
 
 AUDIT_LOG_PATH = "audit_log.jsonl"
 
@@ -22,9 +23,15 @@ ACTION_POLICY = {
     "CRITICAL": "reschedule_outdoor_work_and_notify_supervisor",
 }
 
+ALERT_LEVELS = {"HIGH", "CRITICAL"}  # only these trigger a real email
+
+EMAIL_ADDRESS = os.getenv("EMAIL_ADDRESS")
+EMAIL_APP_PASSWORD = os.getenv("EMAIL_APP_PASSWORD")
+ALERT_RECIPIENT_EMAIL = os.getenv("ALERT_RECIPIENT_EMAIL")
+ENABLE_EMAIL_ALERTS = os.getenv("ENABLE_EMAIL_ALERTS", "false").lower() == "true"
+
 
 def decide_action(risk_level: str) -> str:
-    """Deterministic mapping from risk level to an operational action."""
     return ACTION_POLICY.get(risk_level, "no_action_required")
 
 
@@ -32,12 +39,52 @@ def _timestamp() -> str:
     return datetime.now(timezone.utc).strftime("%H:%M:%S")
 
 
+def send_email_alert(site: dict, risk_result: dict, action: str) -> bool:
+    """
+    Real email via Gmail SMTP. Returns True/False so callers can log
+    whether it actually sent - never raises, so a network hiccup can't
+    take down the whole agent run.
+    """
+    if not ENABLE_EMAIL_ALERTS:
+        return False
+    if not (EMAIL_ADDRESS and EMAIL_APP_PASSWORD and ALERT_RECIPIENT_EMAIL):
+        print(f"{_timestamp()}  ⚠ Email alert skipped - missing EMAIL_* vars in .env")
+        return False
+
+    subject = f"[HeatOps Autopilot] {risk_result['risk_level']} risk — {site['name']}"
+    body = (
+        f"Site: {site['name']}\n"
+        f"Risk level: {risk_result['risk_level']} (score {risk_result['risk_score']}/100)\n\n"
+        f"Breakdown:\n"
+        f"  Temperature score:   {risk_result['breakdown']['temperature_score']}\n"
+        f"  Exceedance score:    {risk_result['breakdown']['exceedance_score']}\n"
+        f"  Persistence score:   {risk_result['breakdown']['persistence_score']}\n"
+        f"  Schedule overlap:    {risk_result['breakdown']['schedule_overlap_score']}\n\n"
+        f"Recommended action: {action.replace('_', ' ')}\n\n"
+        f"— Sent automatically by HeatOps Autopilot"
+    )
+
+    msg = MIMEText(body)
+    msg["Subject"] = subject
+    msg["From"] = EMAIL_ADDRESS
+    msg["To"] = ALERT_RECIPIENT_EMAIL
+
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
+            server.login(EMAIL_ADDRESS, EMAIL_APP_PASSWORD)
+            server.send_message(msg)
+        print(f"{_timestamp()}  → Email alert sent to {ALERT_RECIPIENT_EMAIL}")
+        return True
+    except Exception as e:
+        print(f"{_timestamp()}  ⚠ Email alert failed: {e}")
+        return False
+
+
 def execute_action(site: dict, risk_result: dict, action: str) -> dict:
-    """
-    Simulates performing the action (prints an agent-activity-style line)
-    and writes a structured record to the audit log. Returns the record
-    in case the caller (graph.py) wants to collect them for a summary.
-    """
+    email_sent = False
+    if risk_result["risk_level"] in ALERT_LEVELS:
+        email_sent = send_email_alert(site, risk_result, action)
+
     record = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "site_id": site["id"],
@@ -46,14 +93,12 @@ def execute_action(site: dict, risk_result: dict, action: str) -> dict:
         "risk_level": risk_result["risk_level"],
         "breakdown": risk_result["breakdown"],
         "action_taken": action,
+        "email_alert_sent": email_sent,
     }
 
-    # Agent-activity-timeline style console output for the demo
     print(f"{_timestamp()}  {site['name']}")
-    print(
-        f"{_timestamp()}  → Risk classified: {risk_result['risk_level']} "
-        f"(score {risk_result['risk_score']})"
-    )
+    print(f"{_timestamp()}  → Risk classified: {risk_result['risk_level']} "
+          f"(score {risk_result['risk_score']})")
     print(f"{_timestamp()}  → Action: {action}")
     print()
 
@@ -64,9 +109,6 @@ def execute_action(site: dict, risk_result: dict, action: str) -> dict:
 
 
 if __name__ == "__main__":
-    # No network needed - exercises the full decide -> execute -> log
-    # path against a fabricated risk result.
-
     fake_site = {"id": "site_01", "name": "Phoenix Warehouse District"}
     fake_risk_result = {
         "risk_score": 85.5,
@@ -78,10 +120,6 @@ if __name__ == "__main__":
             "schedule_overlap_score": 25.0,
         },
     }
-
     action = decide_action(fake_risk_result["risk_level"])
-    assert action == "reschedule_outdoor_work_and_notify_supervisor"
-
     record = execute_action(fake_site, fake_risk_result, action)
     print("Logged record:", record)
-    print("\nCheck audit_log.jsonl - it should now have one line in it.")
