@@ -1,0 +1,58 @@
+[
+  {
+    "id": "site_01",
+    "name": "Phoenix Warehouse District",
+    "latitude": 33.4484,
+    "longitude": -112.0740,
+    "operating_hours": {"start": "08:00", "end": "18:00"}
+  },
+  {
+    "id": "site_02",
+    "name": "Las Vegas Logistics Yard",
+    "latitude": 36.1699,
+    "longitude": -115.1398,
+    "operating_hours": {"start": "07:00", "end": "17:00"}
+  },
+  {
+    "id": "site_03",
+    "name": "Bakersfield Construction Site",
+    "latitude": 35.3733,
+    "longitude": -119.0187,
+    "operating_hours": {"start": "06:00", "end": "16:00"}
+  },
+  {
+    "id": "site_04",
+    "name": "Houston Rail Yard",
+    "latitude": 29.7604,
+    "longitude": -95.3698,
+    "operating_hours": {"start": "07:00", "end": "17:00"}
+  },
+  {
+    "id": "site_05",
+    "name": "Seattle Distribution Center",
+    "latitude": 47.6062,
+    "longitude": -122.3321,
+    "operating_hours": {"start": "08:00", "end": "18:00"}
+  },
+  {
+    "id": "site_06",
+    "name": "Portland Depot",
+    "latitude": 45.5152,
+    "longitude": -122.6784,
+    "operating_hours": {"start": "08:00", "end": "18:00"}
+  },
+  {
+    "id": "site_07",
+    "name": "Denver Field Office",
+    "latitude": 39.7392,
+    "longitude": -104.9903,
+    "operating_hours": {"start": "07:00", "end": "17:00"}
+  },
+  {
+    "id": "site_08",
+    "name": "Minneapolis Utility Site",
+    "latitude": 44.9778,
+    "longitude": -93.2650,
+    "operating_hours": {"start": "08:00", "end": "18:00"}
+  }
+]

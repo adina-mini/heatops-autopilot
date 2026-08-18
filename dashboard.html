@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>HeatOps Autopilot — Agent Activity</title>
+    <style>
+        body {
+            background: #0d1117;
+            color: #e6edf3;
+            font-family: -apple-system, "Segoe UI", sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 32px 20px 60px;
+        }
+
+        h1 {
+            font-size: 22px;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .subtitle {
+            color: #8b949e;
+            margin-bottom: 28px;
+        }
+
+        .summary {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 32px;
+            flex-wrap: wrap;
+        }
+
+        .summary-card {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 8px;
+            padding: 14px 18px;
+            min-width: 100px;
+        }
+
+        .summary-card .count {
+            font-size: 24px;
+            font-weight: 700;
+        }
+
+        .summary-card .label {
+            font-size: 12px;
+            color: #8b949e;
+            margin-top: 2px;
+        }
+
+        .entry {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-left-width: 4px;
+            border-radius: 8px;
+            padding: 16px 18px;
+            margin-bottom: 12px;
+        }
+
+        .entry-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-bottom: 8px;
+        }
+
+        .site-name {
+            font-weight: 600;
+            font-size: 15px;
+        }
+
+        .timestamp {
+            font-size: 12px;
+            color: #8b949e;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 2px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 600;
+            margin-right: 8px;
+        }
+
+        .action-line {
+            font-size: 13px;
+            color: #c9d1d9;
+            margin-top: 6px;
+        }
+
+        .breakdown {
+            font-size: 12px;
+            color: #8b949e;
+            margin-top: 8px;
+        }
+
+        .empty-state {
+            color: #8b949e;
+            padding: 40px 0;
+            text-align: center;
+        }
+
+        .CRITICAL {
+            border-left-color: #f85149;
+        }
+
+        .HIGH {
+            border-left-color: #db6d28;
+        }
+
+        .MODERATE {
+            border-left-color: #d29922;
+        }
+
+        .LOW {
+            border-left-color: #3fb950;
+        }
+
+        .badge-CRITICAL {
+            background: #3d1418;
+            color: #f85149;
+        }
+
+        .badge-HIGH {
+            background: #3b2408;
+            color: #db6d28;
+        }
+
+        .badge-MODERATE {
+            background: #3b2f08;
+            color: #d29922;
+        }
+
+        .badge-LOW {
+            background: #0f2e1a;
+            color: #3fb950;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>HeatOps Autopilot</h1>
+    <div class="subtitle">Agent activity log — autonomous heat-risk screening across operational sites</div>
+
+    <div id="summary" class="summary"></div>
+    <div id="entries"></div>
+
+    <script>
+        async function loadLog() {
+            const entriesEl = document.getElementById("entries");
+            const summaryEl = document.getElementById("summary");
+
+            let text;
+            try {
+                const res = await fetch("audit_log.jsonl");
+                if (!res.ok) throw new Error("fetch failed");
+                text = await res.text();
+            } catch (err) {
+                entriesEl.innerHTML =
+                    '<div class="empty-state">Could not load audit_log.jsonl.<br>' +
+                    'If you opened this file directly, run <code>python -m http.server</code> ' +
+                    'in the project folder and open it via http://localhost:8000/dashboard.html instead.</div>';
+                return;
+            }
+
+            const lines = text.trim().split("\n").filter(Boolean);
+            const records = lines.map(line => JSON.parse(line));
+
+            if (records.length === 0) {
+                entriesEl.innerHTML = '<div class="empty-state">No agent activity yet. Run graph.py first.</div>';
+                return;
+            }
+
+            const counts = { CRITICAL: 0, HIGH: 0, MODERATE: 0, LOW: 0 };
+            records.forEach(r => { counts[r.risk_level] = (counts[r.risk_level] || 0) + 1; });
+
+            summaryEl.innerHTML = Object.entries(counts).map(([level, count]) => `
+    <div class="summary-card">
+      <div class="count">${count}</div>
+      <div class="label">${level}</div>
+    </div>
+  `).join("");
+
+            const sorted = [...records].reverse(); // most recent first
+
+            entriesEl.innerHTML = sorted.map(r => {
+                const time = new Date(r.timestamp).toLocaleTimeString();
+                const b = r.breakdown;
+                return `
+      <div class="entry ${r.risk_level}">
+        <div class="entry-header">
+          <span class="site-name">${r.site_name}</span>
+          <span class="timestamp">${time}</span>
+        </div>
+        <span class="badge badge-${r.risk_level}">${r.risk_level}</span>
+        <span>score ${r.risk_score}</span>
+        <div class="action-line">→ Action: ${r.action_taken.replaceAll("_", " ")}</div>
+        <div class="breakdown">
+          temp ${b.temperature_score} · exceedance ${b.exceedance_score} ·
+          persistence ${b.persistence_score} · schedule ${b.schedule_overlap_score}
+        </div>
+      </div>
+    `;
+            }).join("");
+        }
+
+        loadLog();
+    </script>
+
+</body>
+
+</html>
