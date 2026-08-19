@@ -3,13 +3,14 @@
 
 <head>
     <meta charset="UTF-8">
-    <title>HeatOps Autopilot — Agent Activity</title>
+    <title>HeatOps Autopilot</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
         body {
             background: #0d1117;
             color: #e6edf3;
             font-family: -apple-system, "Segoe UI", sans-serif;
-            max-width: 800px;
+            max-width: 900px;
             margin: 0 auto;
             padding: 32px 20px 60px;
         }
@@ -20,15 +21,22 @@
             margin-bottom: 4px;
         }
 
+        h2 {
+            font-size: 15px;
+            font-weight: 600;
+            margin: 32px 0 12px;
+            color: #c9d1d9;
+        }
+
         .subtitle {
             color: #8b949e;
-            margin-bottom: 28px;
+            margin-bottom: 24px;
         }
 
         .summary {
             display: flex;
             gap: 12px;
-            margin-bottom: 32px;
+            margin-bottom: 8px;
             flex-wrap: wrap;
         }
 
@@ -51,57 +59,71 @@
             margin-top: 2px;
         }
 
-        .entry {
-            background: #161b22;
-            border: 1px solid #30363d;
-            border-left-width: 4px;
+        .alert-banner {
+            background: #3d1418;
+            border: 1px solid #f85149;
             border-radius: 8px;
             padding: 16px 18px;
             margin-bottom: 12px;
         }
 
-        .entry-header {
+        .alert-banner .site-name {
+            font-weight: 700;
+            font-size: 15px;
+            color: #ff7b72;
+        }
+
+        .no-alerts {
+            color: #3fb950;
+            padding: 16px;
+            text-align: center;
+            background: #0f2e1a;
+            border-radius: 8px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 14px;
+        }
+
+        .card {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-left-width: 4px;
+            border-radius: 8px;
+            padding: 14px 16px;
+        }
+
+        .card-header {
             display: flex;
             justify-content: space-between;
             align-items: baseline;
-            margin-bottom: 8px;
+            margin-bottom: 6px;
         }
 
         .site-name {
             font-weight: 600;
-            font-size: 15px;
-        }
-
-        .timestamp {
-            font-size: 12px;
-            color: #8b949e;
+            font-size: 14px;
         }
 
         .badge {
             display: inline-block;
             padding: 2px 10px;
             border-radius: 12px;
-            font-size: 12px;
+            font-size: 11px;
             font-weight: 600;
-            margin-right: 8px;
+            margin-right: 6px;
         }
 
         .action-line {
-            font-size: 13px;
-            color: #c9d1d9;
-            margin-top: 6px;
-        }
-
-        .breakdown {
             font-size: 12px;
             color: #8b949e;
-            margin-top: 8px;
+            margin: 6px 0;
         }
 
-        .empty-state {
-            color: #8b949e;
-            padding: 40px 0;
-            text-align: center;
+        canvas {
+            max-height: 70px;
         }
 
         .CRITICAL {
@@ -139,74 +161,105 @@
             background: #0f2e1a;
             color: #3fb950;
         }
+
+        .empty-state {
+            color: #8b949e;
+            padding: 40px 0;
+            text-align: center;
+        }
     </style>
 </head>
 
 <body>
 
     <h1>HeatOps Autopilot</h1>
-    <div class="subtitle">Agent activity log — autonomous heat-risk screening across operational sites</div>
+    <div class="subtitle">Autonomous heat-risk screening — operational sites</div>
 
     <div id="summary" class="summary"></div>
-    <div id="entries"></div>
+
+    <h2>🚨 Active Alerts</h2>
+    <div id="alerts"></div>
+
+    <h2>All Sites</h2>
+    <div id="grid" class="grid"></div>
 
     <script>
+        const DANGER_THRESHOLD = 35;
+
         async function loadLog() {
-            const entriesEl = document.getElementById("entries");
+            const alertsEl = document.getElementById("alerts");
+            const gridEl = document.getElementById("grid");
             const summaryEl = document.getElementById("summary");
 
             let text;
             try {
                 const res = await fetch("audit_log.jsonl");
-                if (!res.ok) throw new Error("fetch failed");
+                if (!res.ok) throw new Error();
                 text = await res.text();
-            } catch (err) {
-                entriesEl.innerHTML =
-                    '<div class="empty-state">Could not load audit_log.jsonl.<br>' +
-                    'If you opened this file directly, run <code>python -m http.server</code> ' +
-                    'in the project folder and open it via http://localhost:8000/dashboard.html instead.</div>';
+            } catch {
+                gridEl.innerHTML = '<div class="empty-state">Could not load audit_log.jsonl — run via <code>python -m http.server</code>, not by double-clicking the file.</div>';
                 return;
             }
 
             const lines = text.trim().split("\n").filter(Boolean);
-            const records = lines.map(line => JSON.parse(line));
-
-            if (records.length === 0) {
-                entriesEl.innerHTML = '<div class="empty-state">No agent activity yet. Run graph.py first.</div>';
+            const allRecords = lines.map(l => JSON.parse(l));
+            if (allRecords.length === 0) {
+                gridEl.innerHTML = '<div class="empty-state">No agent activity yet. Run graph.py first.</div>';
                 return;
             }
 
-            const counts = { CRITICAL: 0, HIGH: 0, MODERATE: 0, LOW: 0 };
-            records.forEach(r => { counts[r.risk_level] = (counts[r.risk_level] || 0) + 1; });
+            const latestBySite = {};
+            allRecords.forEach(r => { latestBySite[r.site_id] = r; });
+            const records = Object.values(latestBySite);
 
-            summaryEl.innerHTML = Object.entries(counts).map(([level, count]) => `
-    <div class="summary-card">
-      <div class="count">${count}</div>
-      <div class="label">${level}</div>
+            const counts = { CRITICAL: 0, HIGH: 0, MODERATE: 0, LOW: 0 };
+            records.forEach(r => counts[r.risk_level] = (counts[r.risk_level] || 0) + 1);
+            summaryEl.innerHTML = Object.entries(counts).map(([lvl, c]) => `
+    <div class="summary-card"><div class="count">${c}</div><div class="label">${lvl}</div></div>
+  `).join("");
+
+            const alertRecords = records.filter(r => r.risk_level === "CRITICAL" || r.risk_level === "HIGH");
+            alertsEl.innerHTML = alertRecords.length === 0
+                ? '<div class="no-alerts">No sites currently at HIGH or CRITICAL risk.</div>'
+                : alertRecords.map(r => `
+        <div class="alert-banner">
+          <div class="site-name">${r.site_name} — ${r.risk_level} (score ${r.risk_score})</div>
+          <div class="action-line">→ ${r.action_taken.replaceAll("_", " ")} ${r.email_alert_sent ? "· email sent ✓" : ""}</div>
+        </div>
+      `).join("");
+
+            gridEl.innerHTML = records.map(r => `
+    <div class="card ${r.risk_level}">
+      <div class="card-header">
+        <span class="site-name">${r.site_name}</span>
+      </div>
+      <span class="badge badge-${r.risk_level}">${r.risk_level}</span>
+      <span style="font-size:12px;color:#8b949e;">score ${r.risk_score}</span>
+      <div class="action-line">${r.action_taken.replaceAll("_", " ")}</div>
+      <canvas id="chart-${r.site_id}"></canvas>
     </div>
   `).join("");
 
-            const sorted = [...records].reverse(); // most recent first
-
-            entriesEl.innerHTML = sorted.map(r => {
-                const time = new Date(r.timestamp).toLocaleTimeString();
-                const b = r.breakdown;
-                return `
-      <div class="entry ${r.risk_level}">
-        <div class="entry-header">
-          <span class="site-name">${r.site_name}</span>
-          <span class="timestamp">${time}</span>
-        </div>
-        <span class="badge badge-${r.risk_level}">${r.risk_level}</span>
-        <span>score ${r.risk_score}</span>
-        <div class="action-line">→ Action: ${r.action_taken.replaceAll("_", " ")}</div>
-        <div class="breakdown">
-          temp ${b.temperature_score} · exceedance ${b.exceedance_score} ·
-          persistence ${b.persistence_score} · schedule ${b.schedule_overlap_score}
-        </div>
-      </div>
-    `;
-            }).join("");
+            records.forEach(r => {
+                if (!r.hourly_temperatures || r.hourly_temperatures.length === 0) return;
+                const ctx = document.getElementById(`chart-${r.site_id}`);
+                new Chart(ctx, {
+                    type: "line",
+                    data: {
+                        labels: r.hourly_temperatures.map((_, h) => h),
+                        datasets: [
+                            { data: r.hourly_temperatures, borderColor: "#58a6ff", borderWidth: 2, pointRadius: 0, tension: 0.3 },
+                            { data: r.hourly_temperatures.map(() => DANGER_THRESHOLD), borderColor: "#f85149", borderWidth: 1, borderDash: [4, 4], pointRadius: 0 },
+                        ],
+                    },
+                    options: {
+                        responsive: true,
+                        plugins: { legend: { display: false } },
+                        scales: { x: { display: false }, y: { display: false } },
+                        elements: { line: { fill: false } },
+                    },
+                });
+            });
         }
 
         loadLog();
