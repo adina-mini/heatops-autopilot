@@ -246,15 +246,29 @@
                 new Chart(ctx, {
                     type: "line",
                     data: {
-                        labels: r.hourly_temperatures.map((_, h) => h),
+                        labels: r.hourly_temperatures.map((_, h) => `${h}:00`),
                         datasets: [
-                            { data: r.hourly_temperatures, borderColor: "#58a6ff", borderWidth: 2, pointRadius: 0, tension: 0.3 },
+                            { data: r.hourly_temperatures, borderColor: "#58a6ff", borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.3 },
                             { data: r.hourly_temperatures.map(() => DANGER_THRESHOLD), borderColor: "#f85149", borderWidth: 1, borderDash: [4, 4], pointRadius: 0 },
                         ],
                     },
                     options: {
                         responsive: true,
-                        plugins: { legend: { display: false } },
+                        interaction: { mode: "index", intersect: false },
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                filter: (item) => item.datasetIndex === 0,
+                                callbacks: {
+                                    title: (items) => `Time: ${items[0].label}`,
+                                    label: (item) => {
+                                        const val = item.parsed.y;
+                                        const status = val >= DANGER_THRESHOLD ? "⚠ above threshold" : "below threshold";
+                                        return `${val}°C — ${status}`;
+                                    },
+                                },
+                            },
+                        },
                         scales: { x: { display: false }, y: { display: false } },
                         elements: { line: { fill: false } },
                     },
