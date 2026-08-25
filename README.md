@@ -11,7 +11,7 @@ Organizations with outdoor worksites — construction, logistics, utilities — 
 Given a list of operational sites, HeatOps Autopilot autonomously:
 
 1. **Screens** each site with a cheap real-time check — clearly safe sites are skipped, so expensive analysis is only spent where it's actually needed
-2. **Investigates** potentially risky sites in depth using FortyGuard's Temperature API — real current conditions, hours spent above a danger threshold, how long that danger persists continuously
+2. **Investigates** potentially risky sites in depth using FortyGuard's Temperature API — real conditions from the most recent complete day, hours spent above a danger threshold, how long that danger persists continuously
 3. **Assesses risk** with a transparent, deterministic scoring engine — not an LLM guessing, real arithmetic anyone can audit
 4. **Decides** an operational action based on the risk level — monitor, notify supervisor, or reschedule work
 5. **Acts** — sends a real automated email alert for HIGH/CRITICAL sites
@@ -49,6 +49,7 @@ Both endpoints are on the Basic/All-plans tier - no Premium dependency.
 ## Real, verified data handling
 
 - Every API call is real and has been tested against live FortyGuard data - not mocked in the final version (a `MOCK_MODE` flag exists and was used during early development, before API access opened)
+- Runs against the most recent complete day supported by the API — FortyGuard's backend does not reliably resolve same-day requests, so `STUDY_DATE` is set to yesterday, not today
 - Local caching (`data/cache/`) avoids re-paying for a site+date combination already fetched
 - Site-area queries use a small bounding box (~150-300m) tuned to resolve to a handful of tiles around the actual point, not a wide district average
 - Failures are handled gracefully - a single site's API error doesn't crash the whole run; it's logged and the pipeline continues with the remaining sites
