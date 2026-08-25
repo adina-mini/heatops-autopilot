@@ -1,8 +1,7 @@
 """
 Turns a risk classification into a decided action, then executes and
 logs it. Logging is always real. Email alerting is real too, gated
-behind ENABLE_EMAIL_ALERTS so you can test the pipeline without
-spamming an inbox on every run.
+behind ENABLE_EMAIL_ALERTS.
 """
 
 import json
@@ -12,6 +11,7 @@ from email.mime.text import MIMEText
 from datetime import datetime, timezone
 
 from dotenv import load_dotenv
+
 load_dotenv()
 
 AUDIT_LOG_PATH = "audit_log.jsonl"
@@ -23,7 +23,7 @@ ACTION_POLICY = {
     "CRITICAL": "reschedule_outdoor_work_and_notify_supervisor",
 }
 
-ALERT_LEVELS = {"HIGH", "CRITICAL"}  # only these trigger a real email
+ALERT_LEVELS = {"HIGH", "CRITICAL"}
 
 EMAIL_ADDRESS = os.getenv("EMAIL_ADDRESS")
 EMAIL_APP_PASSWORD = os.getenv("EMAIL_APP_PASSWORD")
@@ -40,11 +40,6 @@ def _timestamp() -> str:
 
 
 def send_email_alert(site: dict, risk_result: dict, action: str) -> bool:
-    """
-    Real email via Gmail SMTP. Returns True/False so callers can log
-    whether it actually sent - never raises, so a network hiccup can't
-    take down the whole agent run.
-    """
     if not ENABLE_EMAIL_ALERTS:
         return False
     if not (EMAIL_ADDRESS and EMAIL_APP_PASSWORD and ALERT_RECIPIENT_EMAIL):
@@ -80,7 +75,13 @@ def send_email_alert(site: dict, risk_result: dict, action: str) -> bool:
         return False
 
 
-def execute_action(site: dict, risk_result: dict, action: str) -> dict:
+def execute_action(
+    site: dict,
+    risk_result: dict,
+    action: str,
+    hourly_temperatures: list = None,
+    evidence: dict = None,
+) -> dict:
     email_sent = False
     if risk_result["risk_level"] in ALERT_LEVELS:
         email_sent = send_email_alert(site, risk_result, action)
@@ -92,13 +93,17 @@ def execute_action(site: dict, risk_result: dict, action: str) -> dict:
         "risk_score": risk_result["risk_score"],
         "risk_level": risk_result["risk_level"],
         "breakdown": risk_result["breakdown"],
+        "evidence": evidence or {},
         "action_taken": action,
         "email_alert_sent": email_sent,
+        "hourly_temperatures": hourly_temperatures or [],
     }
 
     print(f"{_timestamp()}  {site['name']}")
-    print(f"{_timestamp()}  → Risk classified: {risk_result['risk_level']} "
-          f"(score {risk_result['risk_score']})")
+    print(
+        f"{_timestamp()}  → Risk classified: {risk_result['risk_level']} "
+        f"(score {risk_result['risk_score']})"
+    )
     print(f"{_timestamp()}  → Action: {action}")
     print()
 
@@ -121,5 +126,7 @@ if __name__ == "__main__":
         },
     }
     action = decide_action(fake_risk_result["risk_level"])
-    record = execute_action(fake_site, fake_risk_result, action)
+    record = execute_action(
+        fake_site, fake_risk_result, action, hourly_temperatures=[30, 31, 40, 41.2, 38]
+    )
     print("Logged record:", record)

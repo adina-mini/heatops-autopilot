@@ -18,10 +18,10 @@ org could tune them to their own risk tolerance.
 """
 
 DEFAULT_POLICY = {
-    "temperature_min_c": 30.0,   # below this -> 0 temperature points
-    "temperature_max_c": 45.0,   # at/above this -> full temperature points
-    "exceedance_max_hours": 6.0, # hours above threshold that maxes out the score
-    "persistence_max_hours": 4.0,# longest continuous run that maxes out the score
+    "temperature_min_c": 30.0,  # below this -> 0 temperature points
+    "temperature_max_c": 45.0,  # at/above this -> full temperature points
+    "exceedance_max_hours": 6.0,  # hours above threshold that maxes out the score
+    "persistence_max_hours": 4.0,  # longest continuous run that maxes out the score
     "risk_thresholds": {
         "LOW": (0, 29),
         "MODERATE": (30, 59),
@@ -69,10 +69,13 @@ def score_schedule_overlap(peak_hour: int, operating_hours: dict) -> float:
 
 
 def classify(score: float, policy: dict = DEFAULT_POLICY) -> str:
-    for level, (lo, hi) in policy["risk_thresholds"].items():
-        if lo <= score <= hi:
+    levels_by_lower_bound = sorted(
+        policy["risk_thresholds"].items(), key=lambda kv: kv[1][0], reverse=True
+    )
+    for level, (lo, _hi) in levels_by_lower_bound:
+        if score >= lo:
             return level
-    return "UNKNOWN"
+    return "LOW"
 
 
 def calculate_operational_risk(evidence: dict, policy: dict = DEFAULT_POLICY) -> dict:
@@ -121,7 +124,9 @@ if __name__ == "__main__":
     }
     result = calculate_operational_risk(critical_site)
     print("CRITICAL test site:", result)
-    assert result["risk_level"] == "CRITICAL", "Expected CRITICAL for the hot/long-exposure site"
+    assert (
+        result["risk_level"] == "CRITICAL"
+    ), "Expected CRITICAL for the hot/long-exposure site"
 
     mild_site = {
         "temperature_c": 22.0,
@@ -143,6 +148,8 @@ if __name__ == "__main__":
     }
     result = calculate_operational_risk(moderate_site)
     print("MODERATE test site:", result)
-    assert result["risk_level"] == "MODERATE", "Expected MODERATE for the mid-range site"
+    assert (
+        result["risk_level"] == "MODERATE"
+    ), "Expected MODERATE for the mid-range site"
 
     print("\nAll test cases passed.")

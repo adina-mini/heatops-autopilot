@@ -17,13 +17,37 @@ responses shaped like the real documented schema.
 """
 
 import os
+import json
+import hashlib
 from dotenv import load_dotenv
 
 load_dotenv()
 
-SITE_BOX_BUFFER_DEG = 0.01  # ~1km box around the point
+SITE_BOX_BUFFER_DEG = 0.0015  # ~1km box around the point
 DEFAULT_GRANULARITY = 100  # coarsest/cheapest tile size
 DEFAULT_THRESHOLD_C = 35.0  # matches risk_engine's danger anchor
+
+CACHE_DIR = "data/cache"
+os.makedirs(CACHE_DIR, exist_ok=True)
+
+
+def _cache_key(prefix: str, site: dict, date: str) -> str:
+    raw = f"{prefix}:{site['id']}:{date}"
+    return hashlib.md5(raw.encode()).hexdigest()
+
+
+def _cache_get(prefix: str, site: dict, date: str):
+    path = os.path.join(CACHE_DIR, _cache_key(prefix, site, date) + ".json")
+    if os.path.exists(path):
+        with open(path) as f:
+            return json.load(f)
+    return None
+
+
+def _cache_set(prefix: str, site: dict, date: str, value):
+    path = os.path.join(CACHE_DIR, _cache_key(prefix, site, date) + ".json")
+    with open(path, "w") as f:
+        json.dump(value, f)
 
 
 def build_point_aoi(
@@ -60,12 +84,8 @@ def build_point_aoi(
 
 def extract_peak_conditions(env_params_result: dict) -> dict:
     """
-    env_params_result is the 'result' dict from client.environmental_parameters(),
-    called with filter_type=3 (single day, 24 hourly values).
-
-    Finds the hour with the highest apparent_temperature_celsius (the field
-    that actually tracks real diurnal cycle - NOT heat_index_celsius, which
-    the README warns peaks overnight due to the humidity-anchor artifact).
+    Same as before, but now also keeps the full 24-hour curve so the
+    dashboard can chart it, not just report the single peak value.
     """
     location = env_params_result["locations"][0]
     params = location["parameters"]
@@ -78,16 +98,25 @@ def extract_peak_conditions(env_params_result: dict) -> dict:
         "temperature_c": apparent_temps[peak_hour],
         "peak_hour": peak_hour,
         "humidity_percent": humidity[peak_hour],
+        "hourly_temperatures": apparent_temps,
     }
 
 
 def extract_heatmap_stat(heatmap_result: dict) -> float:
     """
     heatmap_result is the 'result' dict from client.create_heatmap() with
-    analytic_type='exceedance' or 'persistence'. Returns the AOI-wide mean
-    (our tiny box should resolve to ~1 tile, so mean ~= that tile's value).
+    analytic_type='exceedance' or 'persistence'. Returns the AOI-wide mean.
+
+    If the AOI happened to land on zero matching tiles, 'mean' won't be
+    present - treat that as 0.0 (no exceedance/persistence signal) rather
+    than crashing the whole pipeline over one edge-case site.
     """
-    return heatmap_result["stats_data"]["mean"]
+    stats = heatmap_result["stats_data"]
+    if "mean" in stats:
+        return stats["mean"]
+    n_cells = stats.get("n_cells", 0)
+    print(f"    ⚠ No data for this AOI (n_cells={n_cells}) - treating as 0.0")
+    return 0.0
 
 
 # ---------------------------------------------------------------------
@@ -96,6 +125,11 @@ def extract_heatmap_stat(heatmap_result: dict) -> float:
 
 
 def get_environmental_conditions(site: dict, date: str) -> dict:
+    cached = _cache_get("env", site, date)
+    if cached is not None:
+        print(f"    (cached) using saved real result for {site['name']}")
+        return cached
+
     from fortyguard import FortyGuardClient
 
     client = FortyGuardClient()
@@ -103,16 +137,23 @@ def get_environmental_conditions(site: dict, date: str) -> dict:
     response = client.environmental_parameters(
         latitude=site["latitude"],
         longitude=site["longitude"],
-        temperature=30.0,  # required anchor; peak comes from apparent_temperature, not this
+        temperature=30.0,
         start_date=date,
-        filter_type=3,  # single day, full 24h series
+        filter_type=3,
     )
-    return extract_peak_conditions(response["result"])
+    result = extract_peak_conditions(response["result"])
+    _cache_set("env", site, date, result)
+    return result
 
 
 def get_exceedance_hours(
     site: dict, date: str, threshold_c: float = DEFAULT_THRESHOLD_C
 ) -> float:
+    cached = _cache_get("exceedance", site, date)
+    if cached is not None:
+        print(f"    (cached) using saved real result for {site['name']}")
+        return cached
+
     from fortyguard import FortyGuardClient
 
     client = FortyGuardClient()
@@ -122,18 +163,25 @@ def get_exceedance_hours(
         start_date=date,
         start_time="00:00",
         end_time="23:00",
-        filter_type=2,  # range of hours, same day
+        filter_type=2,
         analytic_type="exceedance",
         threshold=threshold_c,
         direction="above",
         granularity=DEFAULT_GRANULARITY,
     )
-    return extract_heatmap_stat(response["result"])
+    result = extract_heatmap_stat(response["result"])
+    _cache_set("exceedance", site, date, result)
+    return result
 
 
 def get_persistence_hours(
     site: dict, date: str, threshold_c: float = DEFAULT_THRESHOLD_C
 ) -> float:
+    cached = _cache_get("persistence", site, date)
+    if cached is not None:
+        print(f"    (cached) using saved real result for {site['name']}")
+        return cached
+
     from fortyguard import FortyGuardClient
 
     client = FortyGuardClient()
@@ -149,7 +197,9 @@ def get_persistence_hours(
         direction="above",
         granularity=DEFAULT_GRANULARITY,
     )
-    return extract_heatmap_stat(response["result"])
+    result = extract_heatmap_stat(response["result"])
+    _cache_set("persistence", site, date, result)
+    return result
 
 
 if __name__ == "__main__":

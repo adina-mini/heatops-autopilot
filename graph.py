@@ -1,17 +1,21 @@
 """
-LangGraph pipeline: investigate -> assess risk -> decide -> act, run once
-per site. Sites loop happens outside the graph (simplest and most
-debuggable), the graph itself handles one site per invocation.
+LangGraph pipeline: screen -> (skip or investigate) -> assess risk -> decide -> act.
 
-MOCK_MODE=true (default) uses fabricated data shaped exactly like the
-real FortyGuard responses, so the whole pipeline runs and is verifiable
-tonight, with zero API key. Flip MOCK_MODE to false once the key is
-live and confirmed working - nothing else in this file needs to change,
-since the mock and live functions have identical signatures/return shapes.
+Screening: cheap environmental_parameters call gives peak apparent
+temperature. If it sits safely below the danger threshold (7C buffer,
+since env_params and the heatmap endpoint are different data layers
+that can disagree slightly), skip the two expensive heatmap calls.
+
+STUDY_DATE is dynamic - always "today" at run time, so every fresh run
+pulls genuinely current conditions rather than a fixed historical date.
+
+MOCK_MODE=true uses fabricated data. MOCK_MODE=false calls the real API.
 """
 
 import json
+import math
 import os
+from datetime import date
 from typing import TypedDict
 
 from dotenv import load_dotenv
@@ -23,13 +27,14 @@ from tools.action_tools import decide_action, execute_action
 load_dotenv()
 
 MOCK_MODE = os.getenv("MOCK_MODE", "true").lower() == "true"
-STUDY_DATE = "2026-07-15"  # any date in range; used for the demo run
+from datetime import timedelta
 
-# ---------------------------------------------------------------------
-# Mock data source - fabricated, but shaped exactly like a real parsed
-# response from tools/fortyguard_tools.py. Hand-picked to give the risk
-# engine a real spread across LOW/MODERATE/HIGH/CRITICAL for the demo.
-# ---------------------------------------------------------------------
+STUDY_DATE = (
+    date.today() - timedelta(days=1)
+).isoformat()  # yesterday - safely never "future" to FortyGuard's backend, still current
+DANGER_THRESHOLD_C = 35.0
+SCREENING_MARGIN_C = 7.0
+SCREENING_SAFE_CUTOFF_C = DANGER_THRESHOLD_C - SCREENING_MARGIN_C  # 28.0
 
 MOCK_CONDITIONS = {
     "site_01": {
@@ -91,26 +96,34 @@ MOCK_CONDITIONS = {
 }
 
 
-def mock_get_conditions(site: dict) -> dict:
-    data = MOCK_CONDITIONS[site["id"]]
+def _synthetic_daily_curve(peak_temp, peak_hour, swing=14.0):
+    trough = peak_temp - swing
+    curve = []
+    for h in range(24):
+        angle = (h - peak_hour) / 24 * 2 * math.pi
+        val = trough + (peak_temp - trough) * (0.5 * (1 + math.cos(angle)))
+        curve.append(round(val, 1))
+    return curve
+
+
+def mock_get_conditions(site):
+    d = MOCK_CONDITIONS[site["id"]]
     return {
-        "temperature_c": data["temperature_c"],
-        "peak_hour": data["peak_hour"],
-        "humidity_percent": data["humidity_percent"],
+        "temperature_c": d["temperature_c"],
+        "peak_hour": d["peak_hour"],
+        "humidity_percent": d["humidity_percent"],
+        "hourly_temperatures": _synthetic_daily_curve(
+            d["temperature_c"], d["peak_hour"]
+        ),
     }
 
 
-def mock_get_exceedance(site: dict) -> float:
+def mock_get_exceedance(site):
     return MOCK_CONDITIONS[site["id"]]["exceedance_hours"]
 
 
-def mock_get_persistence(site: dict) -> float:
+def mock_get_persistence(site):
     return MOCK_CONDITIONS[site["id"]]["persistence_hours"]
-
-
-# ---------------------------------------------------------------------
-# Graph state and nodes
-# ---------------------------------------------------------------------
 
 
 class SiteState(TypedDict, total=False):
@@ -118,14 +131,16 @@ class SiteState(TypedDict, total=False):
     temperature_c: float
     peak_hour: int
     humidity_percent: float
+    hourly_temperatures: list
     exceedance_hours: float
     persistence_hours: float
+    screened_out: bool
     risk_result: dict
     action: str
     record: dict
 
 
-def investigate_environmental(state: SiteState) -> SiteState:
+def screen_site(state):
     site = state["site"]
     if MOCK_MODE:
         conditions = mock_get_conditions(site)
@@ -133,10 +148,15 @@ def investigate_environmental(state: SiteState) -> SiteState:
         from tools.fortyguard_tools import get_environmental_conditions
 
         conditions = get_environmental_conditions(site, STUDY_DATE)
-    return {**state, **conditions}
+    screened_out = conditions["temperature_c"] < SCREENING_SAFE_CUTOFF_C
+    return {**state, **conditions, "screened_out": screened_out}
 
 
-def investigate_exceedance(state: SiteState) -> SiteState:
+def route_after_screening(state):
+    return "assess_risk" if state["screened_out"] else "investigate_exceedance"
+
+
+def investigate_exceedance(state):
     site = state["site"]
     if MOCK_MODE:
         hours = mock_get_exceedance(site)
@@ -147,7 +167,7 @@ def investigate_exceedance(state: SiteState) -> SiteState:
     return {**state, "exceedance_hours": hours}
 
 
-def investigate_persistence(state: SiteState) -> SiteState:
+def investigate_persistence(state):
     site = state["site"]
     if MOCK_MODE:
         hours = mock_get_persistence(site)
@@ -158,34 +178,74 @@ def investigate_persistence(state: SiteState) -> SiteState:
     return {**state, "persistence_hours": hours}
 
 
-def assess_risk(state: SiteState) -> SiteState:
+def assess_risk(state):
     site = state["site"]
+    if state.get("screened_out"):
+        print(
+            f"  → Screened as low-risk (peak {state['temperature_c']}°C < {SCREENING_SAFE_CUTOFF_C}°C cutoff) — skipping deep investigation"
+        )
+        exceedance_hours = 0.0
+        persistence_hours = 0.0
+    else:
+        exceedance_hours = state["exceedance_hours"]
+        persistence_hours = state["persistence_hours"]
+
     evidence = {
+        "temperature_c": state["temperature_c"],
+        "exceedance_hours": exceedance_hours,
+        "persistence_hours": persistence_hours,
+        "peak_hour": state["peak_hour"],
+        "operating_hours": site["operating_hours"],
+    }
+    return {
+        **state,
+        "exceedance_hours": exceedance_hours,
+        "persistence_hours": persistence_hours,
+        "risk_result": calculate_operational_risk(evidence),
+    }
+
+
+def decide_and_act(state):
+    site = state["site"]
+    action = decide_action(state["risk_result"]["risk_level"])
+
+    evidence_for_log = {
         "temperature_c": state["temperature_c"],
         "exceedance_hours": state["exceedance_hours"],
         "persistence_hours": state["persistence_hours"],
         "peak_hour": state["peak_hour"],
         "operating_hours": site["operating_hours"],
+        "investigation_skipped": state.get("screened_out", False),
     }
-    return {**state, "risk_result": calculate_operational_risk(evidence)}
 
-
-def decide_and_act(state: SiteState) -> SiteState:
-    action = decide_action(state["risk_result"]["risk_level"])
-    record = execute_action(state["site"], state["risk_result"], action)
+    record = execute_action(
+        site,
+        state["risk_result"],
+        action,
+        hourly_temperatures=state.get("hourly_temperatures", []),
+        evidence=evidence_for_log,
+    )
+    record["investigation_skipped"] = state.get("screened_out", False)
     return {**state, "action": action, "record": record}
 
 
 def build_graph():
     graph = StateGraph(SiteState)
-    graph.add_node("investigate_environmental", investigate_environmental)
+    graph.add_node("screen_site", screen_site)
     graph.add_node("investigate_exceedance", investigate_exceedance)
     graph.add_node("investigate_persistence", investigate_persistence)
     graph.add_node("assess_risk", assess_risk)
     graph.add_node("decide_and_act", decide_and_act)
 
-    graph.set_entry_point("investigate_environmental")
-    graph.add_edge("investigate_environmental", "investigate_exceedance")
+    graph.set_entry_point("screen_site")
+    graph.add_conditional_edges(
+        "screen_site",
+        route_after_screening,
+        {
+            "assess_risk": "assess_risk",
+            "investigate_exceedance": "investigate_exceedance",
+        },
+    )
     graph.add_edge("investigate_exceedance", "investigate_persistence")
     graph.add_edge("investigate_persistence", "assess_risk")
     graph.add_edge("assess_risk", "decide_and_act")
@@ -200,21 +260,32 @@ def run_all_sites():
 
     compiled_graph = build_graph()
     results = []
+    skipped_count = 0
 
     print(
-        f"HeatOps Autopilot — running {'MOCK' if MOCK_MODE else 'LIVE'} analysis "
-        f"on {len(sites)} sites\n"
+        f"HeatOps Autopilot — running {'MOCK' if MOCK_MODE else 'LIVE'} analysis on {len(sites)} sites for {STUDY_DATE}\n"
     )
 
     for site in sites:
-        final_state = compiled_graph.invoke({"site": site})
-        results.append(final_state["record"])
+        try:
+            final_state = compiled_graph.invoke({"site": site})
+            results.append(final_state["record"])
+            if final_state.get("screened_out"):
+                skipped_count += 1
+        except Exception as e:
+            print(
+                f"⚠ Site {site['name']} failed: {e} — skipping, continuing with remaining sites\n"
+            )
 
     summary = {}
     for r in results:
         summary[r["risk_level"]] = summary.get(r["risk_level"], 0) + 1
 
-    print("Run complete. Risk level summary:", summary)
+    print(f"Run complete. Risk level summary: {summary}")
+    print(
+        f"Sites screened out (skipped deep investigation): {skipped_count}/{len(sites)}"
+    )
+    print(f"Sites that failed: {len(sites) - len(results)}")
     return results
 
 
