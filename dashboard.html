@@ -228,7 +228,14 @@
         </div>
       `).join("");
 
-            gridEl.innerHTML = records.map(r => `
+            gridEl.innerHTML = records.map(r => {
+                const ev = r.evidence || {};
+                const b = r.breakdown || {};
+                const overlapText = ev.operating_hours
+                    ? `during work hours (${ev.operating_hours.start}-${ev.operating_hours.end})`
+                    : "";
+
+                return `
     <div class="card ${r.risk_level}">
       <div class="card-header">
         <span class="site-name">${r.site_name}</span>
@@ -237,8 +244,18 @@
       <span style="font-size:12px;color:#8b949e;">score ${r.risk_score}</span>
       <div class="action-line">${r.action_taken.replaceAll("_", " ")}</div>
       <canvas id="chart-${r.site_id}"></canvas>
+      <div style="font-size:11px;color:#8b949e;margin-top:8px;line-height:1.6;">
+        Peak ${ev.temperature_c ?? "—"}°C
+        · ${ev.exceedance_hours ?? 0}h above threshold
+        · ${ev.persistence_hours ?? 0}h continuous
+        ${overlapText ? "· " + overlapText : ""}
+      </div>
+      <div style="font-size:10px;color:#6e7681;margin-top:4px;">
+        temp +${b.temperature_score ?? 0} · exceedance +${b.exceedance_score ?? 0} · persistence +${b.persistence_score ?? 0} · schedule +${b.schedule_overlap_score ?? 0}
+      </div>
     </div>
-  `).join("");
+    `;
+            }).join("");
 
             records.forEach(r => {
                 if (!r.hourly_temperatures || r.hourly_temperatures.length === 0) return;
