@@ -1,3 +1,4 @@
+![Tests](https://github.com/adina-mini/heatops-autopilot/actions/workflows/tests.yml/badge.svg)
 # HeatOps Autopilot
 
 **An autonomous AI agent that screens, investigates, decides, and acts on hyperlocal heat risk across operational sites — built for FortyGuard Hackathon'26 (Track 6: Agentic AI).**
