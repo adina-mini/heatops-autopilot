@@ -37,7 +37,7 @@ The pipeline runs one site at a time through these steps:
 4. Sites that need a closer look go through `investigate_exceedance` and `investigate_persistence`
 5. **`assess_risk`** (in `risk_engine.py`) combines all the evidence into a score and risk level
 6. **`decide_and_act`** (in `tools/action_tools.py`) decides the action, sends a real email for HIGH/CRITICAL sites, and writes the result to `audit_log.jsonl`
-7. **`dashboard.html`** reads `audit_log.jsonl` and renders it live
+7. **`dashboard.html`** reads `audit_log.jsonl` and renders a master-detail dashboard — a sortable site list (worst risk first) alongside a detail panel showing the score breakdown, 24-hour temperature chart, and a step-by-step audit trail of the agent's actual decisions for the selected site
 
 
 ## FortyGuard endpoints used
@@ -68,6 +68,15 @@ FortyGuard's data is U.S.-only and most reliable in Sun Belt / high-heat metros.
 - SMTP email alerting for real automated action
 - Chart.js dashboard with interactive hover (exact temperature and threshold status per hour)
 
+## Testing
+
+31 automated tests (`pytest`) cover the deterministic risk engine and action policy — boundary conditions for each risk band, the exact classification bug this project hit and fixed (a score of 79.7 falling through a gap between integer band boundaries), and the action-decision policy for every risk level. Tests run automatically on every push via GitHub Actions (badge at the top of this file).
+
+Run locally:
+```bash
+pytest tests/ -v
+```
+
 ## Running it
 
 ```bash
@@ -76,6 +85,7 @@ source venv/Scripts/activate
 pip install -r requirements.txt
 
 cp .env.example .env
+# fill in your FortyGuard API key, and set MOCK_MODE=false for real data
 python graph.py
 python -m http.server 8000
 ```
