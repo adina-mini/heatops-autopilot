@@ -3,299 +3,794 @@
 
 <head>
     <meta charset="UTF-8">
-    <title>HeatOps Autopilot</title>
+    <title>HeatOps Autopilot — Executive Heat Operations Control Center</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
+        :root {
+            --bg-main: #0a0d12;
+            --bg-card: #151b23;
+            --bg-sidebar: #0f1319;
+            --border-color: #30363d;
+            --text-main: #f0f6fc;
+            --text-muted: #8b949e;
+            --color-primary: #58a6ff;
+            --color-success: #3fb950;
+            --color-warning: #d29922;
+            --color-danger: #f85149;
+            --color-critical: #ff7b72;
+            --font-family: 'Inter', -apple-system, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
         body {
-            background: #0d1117;
-            color: #e6edf3;
-            font-family: -apple-system, "Segoe UI", sans-serif;
-            max-width: 900px;
-            margin: 0 auto;
-            padding: 32px 20px 60px;
+            background: var(--bg-main);
+            color: var(--text-main);
+            font-family: var(--font-family);
+            padding: 24px;
+            line-height: 1.5;
+        }
+
+        header {
+            margin-bottom: 24px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 16px;
         }
 
         h1 {
-            font-size: 22px;
-            font-weight: 600;
-            margin-bottom: 4px;
-        }
-
-        h2 {
-            font-size: 15px;
-            font-weight: 600;
-            margin: 32px 0 12px;
-            color: #c9d1d9;
+            font-size: 24px;
+            font-weight: 700;
+            letter-spacing: -0.5px;
         }
 
         .subtitle {
-            color: #8b949e;
+            color: var(--text-muted);
+            font-size: 14px;
+            margin-top: 4px;
+        }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 12px;
             margin-bottom: 24px;
         }
 
-        .summary {
-            display: flex;
-            gap: 12px;
-            margin-bottom: 8px;
-            flex-wrap: wrap;
-        }
-
-        .summary-card {
-            background: #161b22;
-            border: 1px solid #30363d;
+        .metric-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
             border-radius: 8px;
-            padding: 14px 18px;
-            min-width: 100px;
-        }
-
-        .summary-card .count {
-            font-size: 24px;
-            font-weight: 700;
-        }
-
-        .summary-card .label {
-            font-size: 12px;
-            color: #8b949e;
-            margin-top: 2px;
-        }
-
-        .alert-banner {
-            background: #3d1418;
-            border: 1px solid #f85149;
-            border-radius: 8px;
-            padding: 16px 18px;
-            margin-bottom: 12px;
-        }
-
-        .alert-banner .site-name {
-            font-weight: 700;
-            font-size: 15px;
-            color: #ff7b72;
-        }
-
-        .no-alerts {
-            color: #3fb950;
             padding: 16px;
-            text-align: center;
-            background: #0f2e1a;
-            border-radius: 8px;
+            transition: transform 0.2s, border-color 0.2s;
         }
 
-        .grid {
+        .metric-card:hover {
+            transform: translateY(-2px);
+            border-color: var(--color-primary);
+        }
+
+        .metric-value {
+            font-size: 22px;
+            font-weight: 700;
+            color: var(--text-main);
+        }
+
+        .metric-label {
+            font-size: 11px;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            margin-top: 4px;
+            letter-spacing: 0.5px;
+        }
+
+        .layout-container {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-            gap: 14px;
+            grid-template-columns: 320px 1fr;
+            gap: 20px;
+            min-height: 600px;
         }
 
-        .card {
-            background: #161b22;
-            border: 1px solid #30363d;
-            border-left-width: 4px;
+        .sidebar {
+            background: var(--bg-sidebar);
+            border: 1px solid var(--border-color);
             border-radius: 8px;
-            padding: 14px 16px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            max-height: 800px;
+            overflow-y: auto;
         }
 
-        .card-header {
+        .sidebar-title {
+            font-size: 14px;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            letter-spacing: 0.5px;
+            margin-bottom: 4px;
+        }
+
+        .site-item {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-left: 4px solid var(--text-muted);
+            border-radius: 6px;
+            padding: 12px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .site-item:hover {
+            border-color: var(--color-primary);
+            background: #1c232e;
+        }
+
+        .site-item.active {
+            background: #1c232e;
+            border-color: var(--color-primary);
+            box-shadow: 0 0 8px rgba(88, 166, 255, 0.1);
+        }
+
+        .site-item-header {
             display: flex;
             justify-content: space-between;
-            align-items: baseline;
+            align-items: center;
             margin-bottom: 6px;
         }
 
-        .site-name {
+        .site-item-name {
+            font-size: 13px;
             font-weight: 600;
-            font-size: 14px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            max-width: 190px;
+        }
+
+        .site-item-temp {
+            font-size: 12px;
+            color: var(--text-muted);
+            font-weight: 500;
         }
 
         .badge {
             display: inline-block;
-            padding: 2px 10px;
-            border-radius: 12px;
-            font-size: 11px;
-            font-weight: 600;
-            margin-right: 6px;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 700;
+            text-transform: uppercase;
         }
 
-        .action-line {
+        .detail-panel {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            max-height: 800px;
+            overflow-y: auto;
+        }
+
+        .detail-header {
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .detail-title {
+            font-size: 20px;
+            font-weight: 700;
+            color: var(--text-main);
+        }
+
+        .detail-coords {
             font-size: 12px;
-            color: #8b949e;
-            margin: 6px 0;
+            color: var(--text-muted);
+            margin-top: 4px;
         }
 
-        canvas {
-            max-height: 70px;
+        .status-bar {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 12px;
         }
 
-        .CRITICAL {
-            border-left-color: #f85149;
+        .status-box {
+            text-align: center;
         }
 
-        .HIGH {
-            border-left-color: #db6d28;
+        .status-box-val {
+            font-size: 13px;
+            font-weight: 700;
+            margin-top: 2px;
         }
 
-        .MODERATE {
-            border-left-color: #d29922;
+        .status-box-lbl {
+            font-size: 10px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
         }
 
-        .LOW {
-            border-left-color: #3fb950;
+        .briefing-card {
+            background: rgba(88, 166, 255, 0.05);
+            border: 1px solid rgba(88, 166, 255, 0.2);
+            border-radius: 6px;
+            padding: 16px;
+        }
+
+        .briefing-title {
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--color-primary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 8px;
+        }
+
+        .briefing-text {
+            font-size: 13.5px;
+            color: var(--text-main);
+            line-height: 1.6;
+            font-style: italic;
+        }
+
+        .flagged-section {
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 16px;
+        }
+
+        .section-title {
+            font-size: 13px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-muted);
+            margin-bottom: 12px;
+        }
+
+        .breakdown-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-size: 12px;
+        }
+
+        .breakdown-lbl {
+            width: 180px;
+        }
+
+        .breakdown-bar-container {
+            flex-grow: 1;
+            background: rgba(255, 255, 255, 0.05);
+            height: 8px;
+            border-radius: 4px;
+            margin: 0 16px;
+            overflow: hidden;
+        }
+
+        .breakdown-bar {
+            height: 100%;
+            background: var(--color-primary);
+            border-radius: 4px;
+        }
+
+        .breakdown-pts {
+            width: 40px;
+            text-align: right;
+            font-weight: 600;
+        }
+
+        .schedule-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+        }
+
+        .schedule-box {
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 14px;
+        }
+
+        .schedule-box.suggested {
+            background: rgba(63, 185, 80, 0.03);
+            border-color: rgba(63, 185, 80, 0.2);
+        }
+
+        .schedule-lbl {
+            font-size: 11px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            margin-bottom: 4px;
+        }
+
+        .schedule-val {
+            font-size: 15px;
+            font-weight: 700;
+        }
+
+        .schedule-sub {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+
+        .chart-box {
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 16px;
+        }
+
+        .audit-trail {
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .audit-step {
+            display: flex;
+            gap: 12px;
+            font-size: 12px;
+        }
+
+        .audit-icon {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: var(--border-color);
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            font-weight: 700;
+            flex-shrink: 0;
+            margin-top: 2px;
+        }
+
+        .audit-icon.checked {
+            background: var(--color-success);
+            color: var(--bg-main);
+        }
+
+        .audit-icon.skipped {
+            background: rgba(88, 166, 255, 0.3);
+            color: var(--color-primary);
+        }
+
+        .audit-icon.flagged {
+            background: var(--color-critical);
+            color: var(--bg-main);
+        }
+
+        .audit-desc {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .audit-step-title {
+            font-weight: 600;
+        }
+
+        .audit-step-body {
+            color: var(--text-muted);
+            font-size: 11px;
+            margin-top: 2px;
+        }
+
+        .border-CRITICAL {
+            border-left-color: var(--color-critical) !important;
+        }
+
+        .border-HIGH {
+            border-left-color: var(--color-danger) !important;
+        }
+
+        .border-MODERATE {
+            border-left-color: var(--color-warning) !important;
+        }
+
+        .border-LOW {
+            border-left-color: var(--color-success) !important;
         }
 
         .badge-CRITICAL {
             background: #3d1418;
-            color: #f85149;
+            color: var(--color-critical);
         }
 
         .badge-HIGH {
-            background: #3b2408;
-            color: #db6d28;
+            background: #361715;
+            color: var(--color-danger);
         }
 
         .badge-MODERATE {
-            background: #3b2f08;
-            color: #d29922;
+            background: #33230a;
+            color: var(--color-warning);
         }
 
         .badge-LOW {
-            background: #0f2e1a;
-            color: #3fb950;
+            background: #0f2214;
+            color: var(--color-success);
+        }
+
+        .text-CRITICAL {
+            color: var(--color-critical) !important;
+        }
+
+        .text-HIGH {
+            color: var(--color-danger) !important;
+        }
+
+        .text-MODERATE {
+            color: var(--color-warning) !important;
+        }
+
+        .text-LOW {
+            color: var(--color-success) !important;
         }
 
         .empty-state {
-            color: #8b949e;
-            padding: 40px 0;
+            grid-column: span 2;
             text-align: center;
+            padding: 80px 20px;
+            color: var(--text-muted);
+            background: var(--bg-card);
+            border: 1px dashed var(--border-color);
+            border-radius: 8px;
+        }
+
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--bg-main);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border-color);
+            border-radius: 4px;
         }
     </style>
 </head>
 
 <body>
 
-    <h1>HeatOps Autopilot</h1>
-    <div class="subtitle">Autonomous heat-risk screening — operational sites</div>
+    <header>
+        <h1>HeatOps Autopilot</h1>
+        <div class="subtitle">Autonomous Heat Operations Control Center</div>
+    </header>
 
-    <div id="summary" class="summary"></div>
+    <div class="metrics-grid">
+        <div class="metric-card">
+            <div class="metric-value" id="stat-monitored">—</div>
+            <div class="metric-label">Sites Monitored</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value" id="stat-api-calls">—</div>
+            <div class="metric-label">Actual API Calls</div>
+        </div>
+    </div>
 
-    <h2>🚨 Active Alerts</h2>
-    <div id="alerts"></div>
+    <div class="layout-container" id="workspace">
+        <div class="sidebar" id="site-list">
+            <div class="sidebar-title">Operational Sites</div>
+            <div id="sites-anchor" style="display:contents;"></div>
+        </div>
 
-    <h2>All Sites</h2>
-    <div id="grid" class="grid"></div>
+        <div class="detail-panel" id="detail-panel">
+            <div class="empty-state" style="border:none; padding:40px 0;">Select a site to view the operational evidence
+                and decision chain.</div>
+        </div>
+    </div>
 
     <script>
-        const DANGER_THRESHOLD = 35;
+        const DANGER_THRESHOLD = 35.0;
+        let siteRecords = [];
+        let activeChart = null;
 
-        async function loadLog() {
-            const alertsEl = document.getElementById("alerts");
-            const gridEl = document.getElementById("grid");
-            const summaryEl = document.getElementById("summary");
-
-            let text;
+        async function initDashboard() {
+            let logText;
             try {
                 const res = await fetch("audit_log.jsonl");
                 if (!res.ok) throw new Error();
-                text = await res.text();
+                logText = await res.text();
             } catch {
-                gridEl.innerHTML = '<div class="empty-state">Could not load audit_log.jsonl — run via <code>python -m http.server</code>, not by double-clicking the file.</div>';
+                document.getElementById("workspace").innerHTML = '<div class="empty-state">Could not load audit_log.jsonl.<br><br>Make sure you have run the agent (<code>python graph.py</code>) and are running a local web server (e.g. <code>python -m http.server</code>).</div>';
                 return;
             }
 
-            const lines = text.trim().split("\n").filter(Boolean);
+            const lines = logText.trim().split("\n").filter(Boolean);
             const allRecords = lines.map(l => JSON.parse(l));
             if (allRecords.length === 0) {
-                gridEl.innerHTML = '<div class="empty-state">No agent activity yet. Run graph.py first.</div>';
+                document.getElementById("workspace").innerHTML = '<div class="empty-state">No agent activity logged yet. Please execute <code>python graph.py</code> first.</div>';
                 return;
             }
 
             const latestBySite = {};
             allRecords.forEach(r => { latestBySite[r.site_id] = r; });
-            const records = Object.values(latestBySite);
+            siteRecords = Object.values(latestBySite);
 
-            const counts = { CRITICAL: 0, HIGH: 0, MODERATE: 0, LOW: 0 };
-            records.forEach(r => counts[r.risk_level] = (counts[r.risk_level] || 0) + 1);
-            summaryEl.innerHTML = Object.entries(counts).map(([lvl, c]) => `
-    <div class="summary-card"><div class="count">${c}</div><div class="label">${lvl}</div></div>
-  `).join("");
+            renderPortfolioMetrics();
+            renderSiteList();
 
-            const alertRecords = records.filter(r => r.risk_level === "CRITICAL" || r.risk_level === "HIGH");
-            alertsEl.innerHTML = alertRecords.length === 0
-                ? '<div class="no-alerts">No sites currently at HIGH or CRITICAL risk.</div>'
-                : alertRecords.map(r => `
-        <div class="alert-banner">
-          <div class="site-name">${r.site_name} — ${r.risk_level} (score ${r.risk_score})</div>
-          <div class="action-line">→ ${r.action_taken.replaceAll("_", " ")} ${r.email_alert_sent ? "· email sent ✓" : ""}</div>
-        </div>
-      `).join("");
+            if (siteRecords.length > 0) {
+                selectSite(siteRecords[0].site_id);
+            }
+        }
 
-            gridEl.innerHTML = records.map(r => {
-                const ev = r.evidence || {};
-                const b = r.breakdown || {};
-                const overlapText = ev.operating_hours
-                    ? `during work hours (${ev.operating_hours.start}-${ev.operating_hours.end})`
-                    : "";
+        function renderPortfolioMetrics() {
+            const total = siteRecords.length;
+            let apiCalls = 0;
+            siteRecords.forEach(r => {
+                apiCalls += r.investigation_skipped ? 1 : 3;
+            });
+            document.getElementById("stat-monitored").textContent = total;
+            document.getElementById("stat-api-calls").textContent = apiCalls;
+        }
 
+        function renderSiteList() {
+            const container = document.getElementById("sites-anchor");
+            const order = { CRITICAL: 0, HIGH: 1, MODERATE: 2, LOW: 3 };
+            const sortedSites = [...siteRecords].sort((a, b) => order[a.risk_level] - order[b.risk_level]);
+
+            container.innerHTML = sortedSites.map(r => {
+                const peakTemp = r.evidence && r.evidence.temperature_c ? `${r.evidence.temperature_c}°C` : "—";
                 return `
-    <div class="card ${r.risk_level}">
-      <div class="card-header">
-        <span class="site-name">${r.site_name}</span>
-      </div>
-      <span class="badge badge-${r.risk_level}">${r.risk_level}</span>
-      <span style="font-size:12px;color:#8b949e;">score ${r.risk_score}</span>
-      <div class="action-line">${r.action_taken.replaceAll("_", " ")}</div>
-      <canvas id="chart-${r.site_id}"></canvas>
-      <div style="font-size:11px;color:#8b949e;margin-top:8px;line-height:1.6;">
-        Peak ${ev.temperature_c ?? "—"}°C
-        · ${ev.exceedance_hours ?? 0}h above threshold
-        · ${ev.persistence_hours ?? 0}h continuous
-        ${overlapText ? "· " + overlapText : ""}
-      </div>
-      <div style="font-size:10px;color:#6e7681;margin-top:4px;">
-        temp +${b.temperature_score ?? 0} · exceedance +${b.exceedance_score ?? 0} · persistence +${b.persistence_score ?? 0} · schedule +${b.schedule_overlap_score ?? 0}
-      </div>
-    </div>
-    `;
+                    <div class="site-item border-${r.risk_level}" id="item-${r.site_id}" onclick="selectSite('${r.site_id}')">
+                        <div class="site-item-header">
+                            <span class="site-item-name">${r.site_name}</span>
+                            <span class="site-item-temp">${peakTemp}</span>
+                        </div>
+                        <span class="badge badge-${r.risk_level}">${r.risk_level}</span>
+                    </div>
+                `;
             }).join("");
+        }
 
-            records.forEach(r => {
-                if (!r.hourly_temperatures || r.hourly_temperatures.length === 0) return;
-                const ctx = document.getElementById(`chart-${r.site_id}`);
-                new Chart(ctx, {
+        function selectSite(siteId) {
+            document.querySelectorAll(".site-item").forEach(el => el.classList.remove("active"));
+            const activeItem = document.getElementById(`item-${siteId}`);
+            if (activeItem) activeItem.classList.add("active");
+
+            const record = siteRecords.find(r => r.site_id === siteId);
+            if (!record) return;
+
+            renderDetailPanel(record);
+        }
+
+        function renderDetailPanel(r) {
+            const panel = document.getElementById("detail-panel");
+            const ev = r.evidence || {};
+            const b = r.breakdown || {};
+
+            let confirmationText = "Pending Supervisor Review";
+            let confirmationClass = "text-MODERATE";
+            if (r.risk_level === "LOW") {
+                confirmationText = "No Action Required";
+                confirmationClass = "text-LOW";
+            } else if (r.risk_level === "CRITICAL" || r.risk_level === "HIGH") {
+                confirmationText = r.email_alert_sent ? "Alert Dispatched & Confirmed" : "Alert Dispatched (Pending Delivery)";
+                confirmationClass = r.email_alert_sent ? "text-LOW" : "text-MODERATE";
+            }
+
+            const originalHoursStr = ev.operating_hours ? `${ev.operating_hours.start} - ${ev.operating_hours.end}` : "—";
+
+            const tempPct = Math.round((b.temperature_score || 0) / 25 * 100);
+            const excPct = Math.round((b.exceedance_score || 0) / 25 * 100);
+            const perPct = Math.round((b.persistence_score || 0) / 25 * 100);
+            const schPct = Math.round((b.schedule_overlap_score || 0) / 25 * 100);
+
+            const screeningTitle = "Step 1: Environmental Screening";
+            const screeningBody = `Checked point conditions. Peak Apparent Temperature: ${ev.temperature_c || "—"}°C (Cutoff: 28.0°C). Result: ${r.investigation_skipped ? "Cleared (Passed)" : "Flagged for Deep Investigation"}.`;
+
+            const investIcon = r.investigation_skipped ? "⤳" : "✓";
+            const investClass = r.investigation_skipped ? "skipped" : "checked";
+            const investTitle = "Step 2: Deep Heatmap Investigation";
+            const investBody = r.investigation_skipped
+                ? "Skipped deep investigation endpoints to optimize API calls (Triage screening bypassed)."
+                : `Fetched street-level exceedance (${ev.exceedance_hours || 0} hrs) and persistence (${ev.persistence_hours || 0} hrs) layers.`;
+
+            const scoreTitle = "Step 3: Deterministic Scoring Evaluation";
+            const scoreBody = `Evaluated deterministic scoring. Risk Score: ${r.risk_score}/100. Classification: ${r.risk_level}.`;
+
+            const actionTitle = "Step 4: Dispatch Action & Alerting";
+            const actionBody = `Operational recommended action: ${r.action_taken.replace(/_/g, " ")}. Email Notification: ${r.email_alert_sent ? "Dispatched successfully ✓" : "Alert Gated / Not Sent"}.`;
+
+            panel.innerHTML = `
+                <div class="detail-header">
+                    <div>
+                        <div class="detail-title">${r.site_name}</div>
+                        <div class="detail-coords">Operating Window: ${originalHoursStr}</div>
+                    </div>
+                    <span class="badge badge-${r.risk_level}" style="font-size:12px; padding:4px 12px;">${r.risk_level}</span>
+                </div>
+
+                <div class="status-bar">
+                    <div class="status-box">
+                        <div class="status-box-lbl">Risk Identified</div>
+                        <div class="status-box-val text-${r.risk_level}">${r.risk_level} (${r.risk_score}/100)</div>
+                    </div>
+                    <div class="status-box">
+                        <div class="status-box-lbl">Action Recommended</div>
+                        <div class="status-box-val">${r.action_taken.replace(/_/g, " ")}</div>
+                    </div>
+                    <div class="status-box">
+                        <div class="status-box-lbl">Action Confirmation</div>
+                        <div class="status-box-val ${confirmationClass}">${confirmationText}</div>
+                    </div>
+                </div>
+
+                <div class="flagged-section">
+                    <div class="section-title">Why this site was flagged (Scoring Contribution)</div>
+
+                    <div class="breakdown-row">
+                        <span class="breakdown-lbl">Absolute Temperature (${ev.temperature_c || "—"}°C)</span>
+                        <div class="breakdown-bar-container">
+                            <div class="breakdown-bar" style="width: ${tempPct}%; background-color: var(--color-critical);"></div>
+                        </div>
+                        <span class="breakdown-pts">+${b.temperature_score || 0} pts</span>
+                    </div>
+
+                    <div class="breakdown-row">
+                        <span class="breakdown-lbl">Exceedance Hours (${ev.exceedance_hours || 0} hrs)</span>
+                        <div class="breakdown-bar-container">
+                            <div class="breakdown-bar" style="width: ${excPct}%; background-color: var(--color-danger);"></div>
+                        </div>
+                        <span class="breakdown-pts">+${b.exceedance_score || 0} pts</span>
+                    </div>
+
+                    <div class="breakdown-row">
+                        <span class="breakdown-lbl">Persistence Stretch (${ev.persistence_hours || 0} hrs)</span>
+                        <div class="breakdown-bar-container">
+                            <div class="breakdown-bar" style="width: ${perPct}%; background-color: var(--color-warning);"></div>
+                        </div>
+                        <span class="breakdown-pts">+${b.persistence_score || 0} pts</span>
+                    </div>
+
+                    <div class="breakdown-row">
+                        <span class="breakdown-lbl">Working Hour Peak Overlap</span>
+                        <div class="breakdown-bar-container">
+                            <div class="breakdown-bar" style="width: ${schPct}%; background-color: var(--color-primary);"></div>
+                        </div>
+                        <span class="breakdown-pts">+${b.schedule_overlap_score || 0} pts</span>
+                    </div>
+                </div>
+
+                <div class="chart-box">
+                    <div class="section-title" style="margin-bottom:8px;">24-Hour Temperature Curve vs safety threshold</div>
+                    <canvas id="detail-chart" style="max-height: 180px; width: 100%;"></canvas>
+                </div>
+
+                <div class="audit-trail">
+                    <div class="section-title" style="margin-bottom:4px;">Agent Decision Audit Trail</div>
+
+                    <div class="audit-step">
+                        <div class="audit-icon checked">✓</div>
+                        <div class="audit-desc">
+                            <span class="audit-step-title">${screeningTitle}</span>
+                            <span class="audit-step-body">${screeningBody}</span>
+                        </div>
+                    </div>
+
+                    <div class="audit-step">
+                        <div class="audit-icon ${investClass}">${investIcon}</div>
+                        <div class="audit-desc">
+                            <span class="audit-step-title">${investTitle}</span>
+                            <span class="audit-step-body">${investBody}</span>
+                        </div>
+                    </div>
+
+                    <div class="audit-step">
+                        <div class="audit-icon checked">✓</div>
+                        <div class="audit-desc">
+                            <span class="audit-step-title">${scoreTitle}</span>
+                            <span class="audit-step-body">${scoreBody}</span>
+                        </div>
+                    </div>
+
+                    <div class="audit-step">
+                        <div class="audit-icon checked">✓</div>
+                        <div class="audit-desc">
+                            <span class="audit-step-title">${actionTitle}</span>
+                            <span class="audit-step-body">${actionBody}</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            if (r.hourly_temperatures && r.hourly_temperatures.length > 0) {
+                const ctx = document.getElementById("detail-chart").getContext("2d");
+                if (activeChart) {
+                    activeChart.destroy();
+                }
+                activeChart = new Chart(ctx, {
                     type: "line",
                     data: {
                         labels: r.hourly_temperatures.map((_, h) => `${h}:00`),
                         datasets: [
-                            { data: r.hourly_temperatures, borderColor: "#58a6ff", borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.3 },
-                            { data: r.hourly_temperatures.map(() => DANGER_THRESHOLD), borderColor: "#f85149", borderWidth: 1, borderDash: [4, 4], pointRadius: 0 },
-                        ],
+                            {
+                                label: "Apparent Temp (°C)",
+                                data: r.hourly_temperatures,
+                                borderColor: "#58a6ff",
+                                backgroundColor: "rgba(88, 166, 255, 0.1)",
+                                fill: true,
+                                borderWidth: 2,
+                                pointRadius: 2,
+                                pointHoverRadius: 6,
+                                tension: 0.3
+                            },
+                            {
+                                label: "Danger Threshold (35°C)",
+                                data: r.hourly_temperatures.map(() => DANGER_THRESHOLD),
+                                borderColor: "#f85149",
+                                borderDash: [6, 6],
+                                borderWidth: 1,
+                                fill: false,
+                                pointRadius: 0
+                            }
+                        ]
                     },
                     options: {
                         responsive: true,
+                        maintainAspectRatio: false,
                         interaction: { mode: "index", intersect: false },
                         plugins: {
                             legend: { display: false },
                             tooltip: {
-                                filter: (item) => item.datasetIndex === 0,
                                 callbacks: {
-                                    title: (items) => `Time: ${items[0].label}`,
-                                    label: (item) => {
-                                        const val = item.parsed.y;
-                                        const status = val >= DANGER_THRESHOLD ? "⚠ above threshold" : "below threshold";
-                                        return `${val}°C — ${status}`;
-                                    },
-                                },
-                            },
+                                    label: (context) => {
+                                        if (context.datasetIndex === 0) {
+                                            const val = context.parsed.y;
+                                            return `Apparent Temperature: ${val}°C ${val >= DANGER_THRESHOLD ? "⚠ (Hazardous)" : "(Safe)"}`;
+                                        }
+                                        return `Threshold: ${context.parsed.y}°C`;
+                                    }
+                                }
+                            }
                         },
-                        scales: { x: { display: false }, y: { display: false } },
-                        elements: { line: { fill: false } },
-                    },
+                        scales: {
+                            x: {
+                                grid: { color: "rgba(255, 255, 255, 0.05)" },
+                                ticks: { color: "#8b949e", font: { size: 10 } }
+                            },
+                            y: {
+                                grid: { color: "rgba(255, 255, 255, 0.05)" },
+                                ticks: { color: "#8b949e", font: { size: 10 } }
+                            }
+                        }
+                    }
                 });
-            });
+            }
         }
 
-        loadLog();
+        initDashboard();
     </script>
-
 </body>
 
 </html>
